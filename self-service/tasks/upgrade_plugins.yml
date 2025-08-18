@@ -16,7 +16,7 @@
       integrity_file: "{{ plugin_file.path }}.integrity"
       base_name: "{{ plugin_file.path | basename | regex_replace('-[0-9]+\\.[0-9]+\\.[0-9]+\\.tgz$', '') if (plugin_file.path | basename | regex_search('[0-9]+\\.[0-9]+\\.[0-9]+')) else plugin_file.path | basename | regex_replace('\\.tgz$', '') }}"
       version: "{{ plugin_file.path | basename | regex_search('[0-9]+\\.[0-9]+\\.[0-9]+') | default('latest') }}"
-      package_url: "http://plugin-registry:8080/{{ plugin_file.path | basename }}"
+      package_url: "http://plugin-registry:8080/{{ plugin_file.path | basename | regex_replace('-[0-9]+\\.[0-9]+\\.[0-9]+\\.tgz$', '.tgz') }}"
   loop: "{{ plugin_files.files }}"
   loop_control:
     loop_var: plugin_file
@@ -28,6 +28,10 @@
   loop: "{{ plugin_info }}"
   loop_control:
     loop_var: plugin
+
+- name: Build plugin registry with updated plugins
+  import_tasks: plugins.yml
+  tags: [upgrade_plugins, build_plugin]
 
 - name: Create plugin registry deployment with updated plugins
   import_tasks: plugin_deploy.yml

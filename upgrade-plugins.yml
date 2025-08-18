@@ -1,0 +1,24 @@
+---
+- name: "Upgrade AAP Self-Service Plugins"
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - secrets.yml
+    
+  tasks:
+    - name: "Include upgrade plugins tasks"
+      include_role:
+        name: self-service
+        tasks_from: upgrade_plugins
+      tags: [upgrade_plugins]
+
+    - name: "Upgrade complete"
+      debug:
+        msg: |
+          🚀 Plugin upgrade completed!
+          
+          ✅ Plugin registry rebuilt with new plugins
+          ✅ Plugin registry redeployed  
+          ✅ Helm chart upgraded with dynamic plugin configuration
+          
+          All plugins have been updated with their integrity values.

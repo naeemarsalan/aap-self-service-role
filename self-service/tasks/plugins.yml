@@ -37,11 +37,35 @@
           - type: ConfigChange
   tags: [deploy_plugin]
 
-- name: Start plugin-registry build from local dir
+- name: Create temporary directory for plugin uploads
+  tempfile:
+    state: directory
+    suffix: -plugins
+  register: temp_plugin_dir
+
+- name: Find all plugin .tgz files
+  find:
+    paths: "{{ role_path }}/files/plugins"
+    patterns: "*.tgz"
+    excludes: "*.integrity"
+  register: plugin_files_to_copy
+
+- name: Copy .tgz files to temporary directory with version numbers removed
+  copy:
+    src: "{{ item.path }}"
+    dest: "{{ temp_plugin_dir.path }}/{{ item.path | basename | regex_replace('-[0-9]+\\.[0-9]+\\.[0-9]+\\.tgz$', '.tgz') }}"
+  loop: "{{ plugin_files_to_copy.files }}"
+
+- name: Start plugin-registry build from temporary dir (tgz files only)
   command: >
     oc start-build plugin-registry
-    --from-dir={{ plugin_root_dir }}
+    --from-dir={{ temp_plugin_dir.path }}
     --wait
     -n {{ openshift_namespace }} 
   delegate_to: localhost
   run_once: true
+
+- name: Clean up temporary directory
+  file:
+    path: "{{ temp_plugin_dir.path }}"
+    state: absent

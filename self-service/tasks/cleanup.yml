@@ -1,0 +1,192 @@
+---
+- name: "Cleanup: Remove Helm release"
+  kubernetes.core.helm:
+    name: "{{ helm_release_name }}"
+    release_namespace: "{{ openshift_namespace }}"
+    state: absent
+    wait: true
+    wait_timeout: "300s"
+  ignore_errors: true
+
+- name: "Cleanup: Get all PVCs in namespace"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: PersistentVolumeClaim
+    namespace: "{{ openshift_namespace }}"
+  register: pvc_list
+  ignore_errors: true
+
+- name: "Cleanup: Delete orphaned PVCs"
+  kubernetes.core.k8s:
+    api_version: v1
+    kind: PersistentVolumeClaim
+    name: "{{ item.metadata.name }}"
+    namespace: "{{ openshift_namespace }}"
+    state: absent
+    wait: true
+    wait_timeout: "120s"
+  loop: "{{ pvc_list.resources | default([]) }}"
+  when: pvc_list.resources is defined
+  ignore_errors: true
+
+- name: "Cleanup: Delete plugin registry deployment"
+  kubernetes.core.k8s:
+    api_version: apps/v1
+    kind: Deployment
+    name: plugin-registry
+    namespace: "{{ openshift_namespace }}"
+    state: absent
+    wait: true
+  ignore_errors: true
+
+- name: "Cleanup: Delete plugin registry service"
+  kubernetes.core.k8s:
+    api_version: v1
+    kind: Service
+    name: plugin-registry
+    namespace: "{{ openshift_namespace }}"
+    state: absent
+  ignore_errors: true
+
+- name: "Cleanup: Delete plugin registry buildconfig"
+  kubernetes.core.k8s:
+    api_version: build.openshift.io/v1
+    kind: BuildConfig
+    name: plugin-registry
+    namespace: "{{ openshift_namespace }}"
+    state: absent
+  ignore_errors: true
+
+- name: "Cleanup: Delete plugin registry imagestream"
+  kubernetes.core.k8s:
+    api_version: image.openshift.io/v1
+    kind: ImageStream
+    name: plugin-registry
+    namespace: "{{ openshift_namespace }}"
+    state: absent
+  ignore_errors: true
+
+- name: "Cleanup: Get all secrets in namespace"
+  kubernetes.core.k8s_info:
+    api_version: v1
+    kind: Secret
+    namespace: "{{ openshift_namespace }}"
+    label_selectors:
+      - "!kubernetes.io/service-account.name"
+  register: secret_list
+  ignore_errors: true
+
+- name: "Cleanup: Delete application secrets"
+  kubernetes.core.k8s:
+    api_version: v1
+    kind: Secret
+    name: "{{ item.metadata.name }}"
+    namespace: "{{ openshift_namespace }}"
+    state: absent
+  loop: "{{ secret_list.resources | default([]) }}"
+  when: 
+    - secret_list.resources is defined
+    - item.metadata.name in ['secrets-rhaap-self-service-preview', 'secrets-scm']
+  ignore_errors: true
+
+- name: "Cleanup: Get OAuth applications from AAP"
+  uri:
+    url: "{{ controller_host }}/api/v2/applications/"
+    method: GET
+    user: "{{ controller_username }}"
+    password: "{{ controller_password }}"
+    force_basic_auth: true
+    validate_certs: "{{ controller_verify_ssl }}"
+    status_code: [200]
+  register: oauth_apps
+  ignore_errors: true
+
+- name: "Cleanup: Find OAuth application by name"
+  set_fact:
+    oauth_app_to_delete: "{{ oauth_apps.json.results | selectattr('name', 'equalto', aap_oauth_client_name) | list | first | default({}) }}"
+  when: 
+    - oauth_apps is defined
+    - oauth_apps.json is defined
+    - oauth_apps.json.results is defined
+
+- name: "Cleanup: Delete OAuth application from AAP"
+  uri:
+    url: "{{ controller_host }}/api/v2/applications/{{ oauth_app_to_delete.id }}/"
+    method: DELETE
+    user: "{{ controller_username }}"
+    password: "{{ controller_password }}"
+    force_basic_auth: true
+    validate_certs: "{{ controller_verify_ssl }}"
+    status_code: [204, 404]
+  when: 
+    - oauth_app_to_delete is defined
+    - oauth_app_to_delete.id is defined
+  ignore_errors: true
+
+- name: "Cleanup: Get AAP tokens"
+  uri:
+    url: "{{ controller_host }}/api/v2/tokens/"
+    method: GET
+    user: "{{ controller_username }}"
+    password: "{{ controller_password }}"
+    force_basic_auth: true
+    validate_certs: "{{ controller_verify_ssl }}"
+    status_code: [200]
+  register: aap_tokens
+  ignore_errors: true
+
+- name: "Cleanup: Find tokens associated with the OAuth application"
+  set_fact:
+    tokens_to_delete: "{{ aap_tokens.json.results | selectattr('application', 'equalto', oauth_app_to_delete.id) | list }}"
+  when: 
+    - oauth_app_to_delete is defined
+    - oauth_app_to_delete.id is defined
+    - aap_tokens is defined
+    - aap_tokens.json is defined
+    - aap_tokens.json.results is defined
+
+- name: "Cleanup: Delete AAP tokens"
+  uri:
+    url: "{{ controller_host }}/api/v2/tokens/{{ item.id }}/"
+    method: DELETE
+    user: "{{ controller_username }}"
+    password: "{{ controller_password }}"
+    force_basic_auth: true
+    validate_certs: "{{ controller_verify_ssl }}"
+    status_code: [204, 404]
+  loop: "{{ tokens_to_delete | default([]) }}"
+  ignore_errors: true
+
+- name: "Cleanup: Wait for resources to be fully deleted"
+  pause:
+    seconds: 10
+
+- name: "Cleanup: Optionally delete namespace (when cleanup_delete_namespace is true)"
+  kubernetes.core.k8s:
+    api_version: v1
+    kind: Namespace
+    name: "{{ openshift_namespace }}"
+    state: absent
+    wait: true
+    wait_timeout: "300s"
+  when: cleanup_delete_namespace | default(false) | bool
+  ignore_errors: true
+
+- name: "Cleanup: Summary"
+  debug:
+    msg: |
+      Cleanup completed!
+      
+      Removed:
+      ✅ Helm release: {{ helm_release_name }}
+      ✅ Plugin registry components
+      ✅ Application secrets
+      ✅ OAuth application: {{ aap_oauth_client_name }}
+      ✅ Associated AAP tokens
+      {% if cleanup_delete_namespace | default(false) | bool %}
+      ✅ Namespace: {{ openshift_namespace }}
+      {% else %}
+      ⚠️  Namespace preserved: {{ openshift_namespace }}
+      {% endif %}
+      
+      Run with -e cleanup_delete_namespace=true to also delete the namespace.

@@ -1,31 +1,32 @@
-- name: Read plugin integrity values
-  block:
-    - name: Read scaffolder plugin integrity
-      slurp:
-        src: "{{ role_path }}/files/plugins/ansible-plugin-scaffolder-backend-module-backstage-rhaap-dynamic-1.5.0.tgz.integrity"
-      register: scaffolder_integrity_file
+- name: Find all plugin files in plugins directory
+  find:
+    paths: "{{ role_path }}/files/plugins"
+    patterns: "*.tgz"
+    excludes: "*.integrity"
+  register: plugin_files
 
-    - name: Read catalog plugin integrity
-      slurp:
-        src: "{{ role_path }}/files/plugins/ansible-backstage-plugin-catalog-backend-module-rhaap-dynamic-1.5.0.tgz.integrity"
-      register: catalog_integrity_file
+- name: Extract plugin information
+  set_fact:
+    plugin_info: "{{ plugin_info | default([]) + [item] }}"
+  vars:
+    item:
+      name: "{{ plugin_file.path | basename | regex_replace('\\.tgz$', '') }}"
+      file: "{{ plugin_file.path }}"
+      integrity_file: "{{ plugin_file.path }}.integrity"
+      base_name: "{{ plugin_file.path | basename | regex_replace('-[0-9]+\\.[0-9]+\\.[0-9]+\\.tgz$', '') if (plugin_file.path | basename | regex_search('[0-9]+\\.[0-9]+\\.[0-9]+')) else plugin_file.path | basename | regex_replace('\\.tgz$', '') }}"
+      version: "{{ plugin_file.path | basename | regex_search('[0-9]+\\.[0-9]+\\.[0-9]+') | default('latest') }}"
+      package_url: "http://plugin-registry:8080/{{ plugin_file.path | basename | regex_replace('-[0-9]+\\.[0-9]+\\.[0-9]+\\.tgz$', '.tgz') }}"
+  loop: "{{ plugin_files.files }}"
+  loop_control:
+    loop_var: plugin_file
 
-    - name: Read self-service plugin integrity
-      slurp:
-        src: "{{ role_path }}/files/plugins/ansible-plugin-backstage-self-service-dynamic-1.5.0.tgz.integrity"
-      register: self_service_integrity_file
-
-    - name: Read auth plugin integrity
-      slurp:
-        src: "{{ role_path }}/files/plugins/ansible-backstage-plugin-auth-backend-module-rhaap-provider-dynamic-1.5.0.tgz.integrity"
-      register: auth_integrity_file
-
-    - name: Set integrity variables
-      set_fact:
-        rbac_plugin_integrity: "{{ scaffolder_integrity_file.content | b64decode | trim }}"
-        catalog_plugin_integrity: "{{ catalog_integrity_file.content | b64decode | trim }}"
-        self_service_plugin_integrity: "{{ self_service_integrity_file.content | b64decode | trim }}"
-        auth_plugin_integrity: "{{ auth_integrity_file.content | b64decode | trim }}"
+- name: Read integrity values for each plugin
+  slurp:
+    src: "{{ plugin.integrity_file }}"
+  register: plugin_integrity_results
+  loop: "{{ plugin_info }}"
+  loop_control:
+    loop_var: plugin
 
 - name: Get OpenShift base domain from default IngressController
   redhat.openshift.k8s:
@@ -76,10 +77,14 @@
               "disabled": false,
               "package": "./dynamic-plugins/dist/backstage-community-plugin-rbac"
             },
+          {% for i in range(plugin_info | length) %}
+          {% set plugin = plugin_info[i] %}
+          {% set integrity = plugin_integrity_results.results[i].content | b64decode | trim %}
             {
               "disabled": false,
-              "integrity": "{{ rbac_plugin_integrity | default('') }}",
-              "package": "http://plugin-registry:8080/ansible-plugin-scaffolder-backend-module-backstage-rhaap-dynamic-1.5.0.tgz",
+              "integrity": "{{ integrity }}",
+              "package": "{{ plugin.package_url }}"
+              {% if 'scaffolder-backend-module' in plugin.name %},
               "pluginConfig": {
                 "dynamicPlugins": {
                   "backend": {
@@ -87,16 +92,7 @@
                   }
                 }
               }
-            },
-            {
-              "disabled": false,
-              "integrity": "{{ catalog_plugin_integrity | default('') }}",
-              "package": "http://plugin-registry:8080/ansible-backstage-plugin-catalog-backend-module-rhaap-dynamic-1.5.0.tgz"
-            },
-            {
-              "disabled": false,
-              "integrity": "{{ self_service_plugin_integrity | default('') }}",
-              "package": "http://plugin-registry:8080/ansible-plugin-backstage-self-service-dynamic-1.5.0.tgz",
+              {% elif 'self-service' in plugin.name %},
               "pluginConfig": {
                 "dynamicPlugins": {
                   "frontend": {
@@ -120,13 +116,11 @@
                   }
                 }
               }
-            },
-            {
-              "disabled": false,
-              "integrity": "{{ auth_plugin_integrity | default('') }}",
-              "package": "http://plugin-registry:8080/ansible-backstage-plugin-auth-backend-module-rhaap-provider-dynamic-1.5.0.tgz",
+              {% elif 'auth-backend-module' in plugin.name %},
               "pluginConfig": {}
-            },
+              {% endif %}
+            }{% if not loop.last %},{% endif %}
+          {% endfor %},
             {
               "disabled": false,
               "package": "./dynamic-plugins/dist/backstage-plugin-scaffolder-backend-module-github-dynamic"

@@ -1,0 +1,24 @@
+---
+- name: "Cleanup AAP Self-Service Deployment"
+  hosts: localhost
+  gather_facts: false
+  vars_files:
+    - secrets.yml
+  vars:
+    # Override these if needed
+    cleanup_delete_namespace: false  # Set to true to also delete the namespace
+    
+  tasks:
+    - name: "Include cleanup tasks"
+      include_role:
+        name: self-service
+        tasks_from: cleanup
+      tags: [cleanup]
+
+    - name: "Cleanup complete"
+      debug:
+        msg: |
+          🧹 AAP Self-Service cleanup completed!
+          
+          To also delete the namespace, run:
+          ansible-playbook cleanup-role.yml -e cleanup_delete_namespace=true
