@@ -33,67 +33,7 @@
   import_tasks: plugin_deploy.yml
   tags: [upgrade_plugins, deploy_plugin]
 
-- name: Create dynamic plugin configuration for helm upgrade
-  set_fact:
-    dynamic_plugins_config: |
-      [
-        {
-          "disabled": false,
-          "package": "./dynamic-plugins/dist/backstage-community-plugin-rbac"
-        },
-      {% for i in range(plugin_info | length) %}
-      {% set plugin = plugin_info[i] %}
-      {% set integrity = plugin_integrity_results.results[i].content | b64decode | trim %}
-        {
-          "disabled": false,
-          "integrity": "{{ integrity }}",
-          "package": "{{ plugin.package_url }}",
-          {% if 'scaffolder-backend-module' in plugin.name %}
-          "pluginConfig": {
-            "dynamicPlugins": {
-              "backend": {
-                "ansible.plugin-scaffolder-backend-module-backstage-rhaap": null
-              }
-            }
-          }
-          {% elif 'self-service' in plugin.name %}
-          "pluginConfig": {
-            "dynamicPlugins": {
-              "frontend": {
-                "ansible.plugin-backstage-self-service": {
-                  "dynamicRoutes": [
-                    {"importName": "LandingPage", "path": "/"},
-                    {"importName": "SelfServicePage", "path": "/self-service"}
-                  ],
-                  "mountPoints": [
-                    {"importName": "LocationListener", "mountPoint": "application/listener"}
-                  ],
-                  "providerSettings": [
-                    {"description": "Sign in with RHAAP", "provider": "ansible.auth.rhaap", "title": "RHAAP"}
-                  ],
-                  "scaffolderFieldExtensions": [
-                    {"importName": "AAPTokenFieldExtension"},
-                    {"importName": "AAPResourcePickerExtension"}
-                  ],
-                  "signInPage": {"importName": "SignInPage"}
-                }
-              }
-            }
-          }
-          {% elif 'auth-backend-module' in plugin.name %}
-          "pluginConfig": {}
-          {% endif %}
-        }{% if not loop.last %},{% endif %}
-      {% endfor %},
-        {
-          "disabled": false,
-          "package": "./dynamic-plugins/dist/backstage-plugin-scaffolder-backend-module-github-dynamic"
-        },
-        {
-          "disabled": false,
-          "package": "./dynamic-plugins/dist/backstage-plugin-scaffolder-backend-module-gitlab-dynamic"
-        }
-      ]
+
 
 - name: Get OpenShift base domain from default IngressController
   redhat.openshift.k8s:
@@ -117,7 +57,6 @@
     release_namespace: "{{ openshift_namespace }}"
     values_files: "{{ helm_values }}"
     release_state: present
-    reuse_values: true
     set_values:
       - value: redhat-developer-hub.global.clusterRouterBase={{ openshift_base_domain }}
         value_type: string
@@ -125,6 +64,64 @@
         value_type: string
       - value: redhat-developer-hub.upstream.backstage.appConfig.ansible.rhaap.checkSSL={{ aap_ssl_verify }}
         value_type: string
-      - value: "redhat-developer-hub.global.dynamic.plugins={{ dynamic_plugins_config }}"
+      - value: |
+          redhat-developer-hub.global.dynamic.plugins=[
+            {
+              "disabled": false,
+              "package": "./dynamic-plugins/dist/backstage-community-plugin-rbac"
+            },
+          {% for i in range(plugin_info | length) %}
+          {% set plugin = plugin_info[i] %}
+          {% set integrity = plugin_integrity_results.results[i].content | b64decode | trim %}
+            {
+              "disabled": false,
+              "integrity": "{{ integrity }}",
+              "package": "{{ plugin.package_url }}"
+              {% if 'scaffolder-backend-module' in plugin.name %},
+              "pluginConfig": {
+                "dynamicPlugins": {
+                  "backend": {
+                    "ansible.plugin-scaffolder-backend-module-backstage-rhaap": null
+                  }
+                }
+              }
+              {% elif 'self-service' in plugin.name %},
+              "pluginConfig": {
+                "dynamicPlugins": {
+                  "frontend": {
+                    "ansible.plugin-backstage-self-service": {
+                      "dynamicRoutes": [
+                        {"importName": "LandingPage", "path": "/"},
+                        {"importName": "SelfServicePage", "path": "/self-service"}
+                      ],
+                      "mountPoints": [
+                        {"importName": "LocationListener", "mountPoint": "application/listener"}
+                      ],
+                      "providerSettings": [
+                        {"description": "Sign in with RHAAP", "provider": "ansible.auth.rhaap", "title": "RHAAP"}
+                      ],
+                      "scaffolderFieldExtensions": [
+                        {"importName": "AAPTokenFieldExtension"},
+                        {"importName": "AAPResourcePickerExtension"}
+                      ],
+                      "signInPage": {"importName": "SignInPage"}
+                    }
+                  }
+                }
+              }
+              {% elif 'auth-backend-module' in plugin.name %},
+              "pluginConfig": {}
+              {% endif %}
+            }{% if not loop.last %},{% endif %}
+          {% endfor %},
+            {
+              "disabled": false,
+              "package": "./dynamic-plugins/dist/backstage-plugin-scaffolder-backend-module-github-dynamic"
+            },
+            {
+              "disabled": false,
+              "package": "./dynamic-plugins/dist/backstage-plugin-scaffolder-backend-module-gitlab-dynamic"
+            }
+          ]
         value_type: json
   tags: [upgrade_plugins, helm]

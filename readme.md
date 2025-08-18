@@ -16,18 +16,23 @@ aap-ss/
 │   └── self-service/
 │       ├── defaults/
 │       ├── files/
+│       │   ├── helm/
+│       │   │   └── values.yml         # <== Static Helm values (dynamic plugins now in set_values)
 │       │   └── plugins/
-│       │       ├── ansible-plugin-backstage-*.tgz # <== You need to add these manually
-
+│       │       ├── ansible-plugin-backstage-*.tgz         # <== Plugin packages
+│       │       ├── ansible-plugin-backstage-*.tgz.integrity # <== Integrity files  
 │       │       └── ...
 │       ├── tasks/
 │       │   ├── main.yml
 │       │   ├── oauth.yml
 │       │   ├── create_token.yml
 │       │   ├── namespace.yml
-│       │   ├── secrets.yml
+│       │   ├── oc_secrets.yml
 │       │   ├── plugins.yml
-│       │   └── plugin_deploy.yml
+│       │   ├── plugin_deploy.yml
+│       │   ├── helm_values.yml
+│       │   ├── upgrade_plugins.yml    # <== New upgrade functionality
+│       │   └── update_aap_oauth.yml
 │       └── templates/
 ```
 
@@ -56,7 +61,7 @@ controller_host: "" # AAP Route Endpoint
 
 ## 📦 Step 2: Add Dynamic Plugins
 
-Place your `.tgz` plugin packages in:
+Place your `.tgz` plugin packages and their corresponding `.integrity` files in:
 
 ```
 role/self-service/files/plugins/
@@ -67,23 +72,61 @@ Example:
 ```
 role/self-service/files/plugins/
 ├── ansible-plugin-backstage-self-service-dynamic-1.5.0.tgz
+├── ansible-plugin-backstage-self-service-dynamic-1.5.0.tgz.integrity
 ├── ansible-plugin-backstage-rhaap-dynamic-1.5.0.tgz
+├── ansible-plugin-backstage-rhaap-dynamic-1.5.0.tgz.integrity
+├── ansible-backstage-plugin-catalog-backend-module-rhaap-dynamic-1.5.0.tgz
+├── ansible-backstage-plugin-catalog-backend-module-rhaap-dynamic-1.5.0.tgz.integrity
+├── ansible-backstage-plugin-auth-backend-module-rhaap-provider-dynamic-1.5.0.tgz
+├── ansible-backstage-plugin-auth-backend-module-rhaap-provider-dynamic-1.5.0.tgz.integrity
+├── ansible-plugin-scaffolder-backend-module-backstage-rhaap-dynamic-1.5.0.tgz
+├── ansible-plugin-scaffolder-backend-module-backstage-rhaap-dynamic-1.5.0.tgz.integrity
 └── ...
 ```
 
-These will be used as the source for the plugin registry build.
+**Important:** Each `.tgz` plugin file must have a corresponding `.integrity` file containing the SHA512 integrity hash. These will be used as the source for the plugin registry build and dynamically loaded during deployment.
 
 ---
 
 ## 🚀 Step 3: Run the Ansible Role
 
+### Full Installation
 You can run all steps using:
 
 ```bash
 ansible-playbook test-role.yml
 
-MAC venv: ansible-playbook test-role.yml -e "ansible_python_interpreter=$(which python)"
+# MAC venv: 
+ansible-playbook test-role.yml -e "ansible_python_interpreter=$(which python)"
+```
 
+### Individual Steps
+You can also run individual steps using tags:
+
+```bash
+# Create OAuth2 application
+ansible-playbook test-role.yml --tags create_oauth
+
+# Create AAP token
+ansible-playbook test-role.yml --tags create_token
+
+# Create namespace
+ansible-playbook test-role.yml --tags create_namespace
+
+# Create secrets
+ansible-playbook test-role.yml --tags create_secrets
+
+# Build and deploy plugins
+ansible-playbook test-role.yml --tags build_plugin,deploy_plugin
+
+# Deploy helm chart
+ansible-playbook test-role.yml --tags helm
+
+# Update OAuth with route
+ansible-playbook test-role.yml --tags update_oauth
+
+# Upgrade plugins only (new feature)
+ansible-playbook test-role.yml --tags upgrade_plugins
 ```
 
 ---
@@ -149,7 +192,7 @@ File: helm_values.yml
 
 Tags: helm, helm_plugins, generate_helm_values
 
-Description: Deploys AAP Self Service helm
+Description: Deploys AAP Self Service Helm chart with dynamic plugin configuration. Plugin configurations are now dynamically generated and applied via Helm set_values, with integrity hashes read from corresponding .integrity files.
 
 🔁 Update AAP OAuth2 Application with RHAAP Route
 
@@ -158,6 +201,56 @@ File: update_aap_oauth.yml
 Tag: update_oauth
 
 Description: Once RHAAP is deployed, retrieves its Route and updates the AAP OAuth2 app with the correct redirect URI (e.g., /oauth2/callback/).
+
+🔄 Upgrade Plugins (New Feature)
+
+File: upgrade_plugins.yml
+
+Tag: upgrade_plugins
+
+Description: **New functionality** for upgrading existing plugin deployments:
+- Automatically discovers all plugin files in the plugins directory
+- Dynamically reads integrity values from .integrity files 
+- Handles version number extraction from filenames (or defaults to 'latest')
+- Redeploys plugin registry with updated plugins
+- Upgrades Helm chart with new dynamic plugin configuration
+- Supports plugins with or without version numbers in filenames
+
+This allows you to update plugins without full redeployment by simply adding new plugin files and running the upgrade_plugins tag.
+
+---
+
+## 🔄 Plugin Upgrade Workflow
+
+### When to Use
+Use the upgrade plugins functionality when you have an existing AAP Self Service deployment and want to:
+- Add new plugins
+- Update existing plugins to newer versions
+- Refresh plugin integrity hashes
+- Update plugin configurations without full redeployment
+
+### How to Upgrade Plugins
+
+1. **Add New Plugin Files**: Place new/updated `.tgz` files and their `.integrity` files in `role/self-service/files/plugins/`
+
+2. **Run Upgrade**: Execute the upgrade workflow:
+   ```bash
+   ansible-playbook test-role.yml --tags upgrade_plugins
+   ```
+
+3. **What Happens**:
+   - Automatically discovers all plugin files in the plugins directory
+   - Extracts version numbers from filenames (supports semantic versioning)
+   - Reads integrity hashes from `.integrity` files
+   - Redeploys the plugin registry with all plugins
+   - Updates the Helm chart with new dynamic plugin configuration
+   - Maintains existing configurations for known plugin types
+
+### Plugin File Requirements
+- Plugin files must follow the naming convention: `plugin-name-version.tgz`
+- Each `.tgz` file must have a corresponding `.integrity` file
+- Version numbers are optional but recommended for tracking
+- Integrity files should contain SHA512 hashes
 
 ---
 
@@ -203,4 +296,30 @@ Then run:
 ```bash
 ansible-galaxy install -r requirements.yml
 ```
+
+---
+
+## 🔧 Recent Updates & New Features
+
+### Dynamic Plugin Management
+- **Plugin configurations moved**: Dynamic plugins are no longer static in `values.yml` but are dynamically generated and applied via Helm `set_values`
+- **Integrity file support**: Each plugin now requires a corresponding `.integrity` file containing SHA512 hashes
+- **Automatic discovery**: The system automatically discovers all plugin files in the plugins directory
+
+### New Upgrade Workflow
+- **Upgrade plugins tag**: New `upgrade_plugins` tag allows updating plugins without full redeployment
+- **Version handling**: Automatic version extraction from filenames with fallback support
+- **Selective updates**: Update only plugins without affecting other components
+
+### Plugin Configuration
+- Plugin configurations are now dynamically generated based on plugin types:
+  - **Scaffolder plugins**: Backend configuration with null values
+  - **Self-service plugins**: Frontend configuration with routes, mount points, and extensions
+  - **Auth plugins**: Backend configuration with empty plugin config
+  - **Catalog plugins**: Basic configuration without additional settings
+
+### Backward Compatibility
+- Existing deployments can use the new upgrade functionality
+- Static plugins (GitHub/GitLab scaffolder modules) remain unchanged
+- All existing tags and functionality preserved
 
