@@ -1,3 +1,32 @@
+- name: Read plugin integrity values
+  block:
+    - name: Read scaffolder plugin integrity
+      slurp:
+        src: "{{ role_path }}/files/plugins/ansible-plugin-scaffolder-backend-module-backstage-rhaap-dynamic-1.5.0.tgz.integrity"
+      register: scaffolder_integrity_file
+
+    - name: Read catalog plugin integrity
+      slurp:
+        src: "{{ role_path }}/files/plugins/ansible-backstage-plugin-catalog-backend-module-rhaap-dynamic-1.5.0.tgz.integrity"
+      register: catalog_integrity_file
+
+    - name: Read self-service plugin integrity
+      slurp:
+        src: "{{ role_path }}/files/plugins/ansible-plugin-backstage-self-service-dynamic-1.5.0.tgz.integrity"
+      register: self_service_integrity_file
+
+    - name: Read auth plugin integrity
+      slurp:
+        src: "{{ role_path }}/files/plugins/ansible-backstage-plugin-auth-backend-module-rhaap-provider-dynamic-1.5.0.tgz.integrity"
+      register: auth_integrity_file
+
+    - name: Set integrity variables
+      set_fact:
+        rbac_plugin_integrity: "{{ scaffolder_integrity_file.content | b64decode | trim }}"
+        catalog_plugin_integrity: "{{ catalog_integrity_file.content | b64decode | trim }}"
+        self_service_plugin_integrity: "{{ self_service_integrity_file.content | b64decode | trim }}"
+        auth_plugin_integrity: "{{ auth_integrity_file.content | b64decode | trim }}"
+
 - name: Get OpenShift base domain from default IngressController
   redhat.openshift.k8s:
     api_version: operator.openshift.io/v1
@@ -41,5 +70,72 @@
         value_type: string
       - value: redhat-developer-hub.upstream.backstage.appConfig.ansible.rhaap.checkSSL={{ aap_ssl_verify }}
         value_type: string
+      - value: |
+          redhat-developer-hub.global.dynamic.plugins=[
+            {
+              "disabled": false,
+              "package": "./dynamic-plugins/dist/backstage-community-plugin-rbac"
+            },
+            {
+              "disabled": false,
+              "integrity": "{{ rbac_plugin_integrity | default('') }}",
+              "package": "http://plugin-registry:8080/ansible-plugin-scaffolder-backend-module-backstage-rhaap-dynamic-1.5.0.tgz",
+              "pluginConfig": {
+                "dynamicPlugins": {
+                  "backend": {
+                    "ansible.plugin-scaffolder-backend-module-backstage-rhaap": null
+                  }
+                }
+              }
+            },
+            {
+              "disabled": false,
+              "integrity": "{{ catalog_plugin_integrity | default('') }}",
+              "package": "http://plugin-registry:8080/ansible-backstage-plugin-catalog-backend-module-rhaap-dynamic-1.5.0.tgz"
+            },
+            {
+              "disabled": false,
+              "integrity": "{{ self_service_plugin_integrity | default('') }}",
+              "package": "http://plugin-registry:8080/ansible-plugin-backstage-self-service-dynamic-1.5.0.tgz",
+              "pluginConfig": {
+                "dynamicPlugins": {
+                  "frontend": {
+                    "ansible.plugin-backstage-self-service": {
+                      "dynamicRoutes": [
+                        {"importName": "LandingPage", "path": "/"},
+                        {"importName": "SelfServicePage", "path": "/self-service"}
+                      ],
+                      "mountPoints": [
+                        {"importName": "LocationListener", "mountPoint": "application/listener"}
+                      ],
+                      "providerSettings": [
+                        {"description": "Sign in with RHAAP", "provider": "ansible.auth.rhaap", "title": "RHAAP"}
+                      ],
+                      "scaffolderFieldExtensions": [
+                        {"importName": "AAPTokenFieldExtension"},
+                        {"importName": "AAPResourcePickerExtension"}
+                      ],
+                      "signInPage": {"importName": "SignInPage"}
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "disabled": false,
+              "integrity": "{{ auth_plugin_integrity | default('') }}",
+              "package": "http://plugin-registry:8080/ansible-backstage-plugin-auth-backend-module-rhaap-provider-dynamic-1.5.0.tgz",
+              "pluginConfig": {}
+            },
+            {
+              "disabled": false,
+              "package": "./dynamic-plugins/dist/backstage-plugin-scaffolder-backend-module-github-dynamic"
+            },
+            {
+              "disabled": false,
+              "package": "./dynamic-plugins/dist/backstage-plugin-scaffolder-backend-module-gitlab-dynamic"
+            }
+          ]
+        value_type: json
   tags: helm
 

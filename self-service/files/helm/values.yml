@@ -3,62 +3,6 @@ redhat-developer-hub:
     _environment:
       _development: false
       _production: true
-    dynamic:
-      plugins:
-        - disabled: false
-          package: ./dynamic-plugins/dist/backstage-community-plugin-rbac
-        - disabled: false
-          integrity: >-
-            sha512-MMzJMaZH9/rxDsJD7At9t8ePkuxqoTanHQ+o1s8dnjhCgNx/kK+ioL164i7HH3yQ9bWjdPdNpZo6+Pa/jbE6SQ==
-          package: >-
-            http://plugin-registry:8080/ansible-plugin-scaffolder-backend-module-backstage-rhaap-dynamic-1.5.0.tgz
-          pluginConfig:
-            dynamicPlugins:
-              backend:
-                ansible.plugin-scaffolder-backend-module-backstage-rhaap: null
-        - disabled: false
-          integrity: >-
-            sha512-Hxw9eOak6tiFXobrGRlC0KTu34MEaQJ+f5oUoao0bAbbheWmmu0tTq7ot+n9tItn4gxZEFyVn7FHW4op5Vm/dQ==
-          package: >-
-            http://plugin-registry:8080/ansible-backstage-plugin-catalog-backend-module-rhaap-dynamic-1.5.0.tgz
-        - disabled: false
-          integrity: >-
-            sha512-x8nGhLtjMrjCgbeCFFYNOtQ8idRqA9A5cur6pKIpAjXInN3WI+iWI+vACttdPuPVsmYp5HBEmuIPOx79OUZrbw==
-          package: >-
-            http://plugin-registry:8080/ansible-plugin-backstage-self-service-dynamic-1.5.0.tgz
-          pluginConfig:
-            dynamicPlugins:
-              frontend:
-                ansible.plugin-backstage-self-service:
-                  dynamicRoutes:
-                    - importName: LandingPage
-                      path: /
-                    - importName: SelfServicePage
-                      path: /self-service
-                  mountPoints:
-                    - importName: LocationListener
-                      mountPoint: application/listener
-                  providerSettings:
-                    - description: Sign in with RHAAP
-                      provider: ansible.auth.rhaap
-                      title: RHAAP
-                  scaffolderFieldExtensions:
-                    - importName: AAPTokenFieldExtension
-                    - importName: AAPResourcePickerExtension
-                  signInPage:
-                    importName: SignInPage
-        - disabled: false
-          integrity: >-
-            sha512-H4L10ULACAP3EN+4P4HFbPAWx6NRnjFO92CFsJwcqAo/pQ5k0TWfvexAxFCZL1QzqOsZijhGT4uXZbFfxerBFA==
-          package: >-
-            http://plugin-registry:8080/ansible-backstage-plugin-auth-backend-module-rhaap-provider-dynamic-1.5.0.tgz
-          pluginConfig: {}
-        - disabled: false
-          package: >-
-            ./dynamic-plugins/dist/backstage-plugin-scaffolder-backend-module-github-dynamic
-        - disabled: false
-          package: >-
-            ./dynamic-plugins/dist/backstage-plugin-scaffolder-backend-module-gitlab-dynamic
     imageTagInfo: main
   nameOverride: rhaap-self-service-preview
   test:

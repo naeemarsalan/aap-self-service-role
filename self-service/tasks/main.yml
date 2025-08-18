@@ -37,3 +37,7 @@
 - name: Update AAP OAuth2 application with RHAAP route
   import_tasks: update_aap_oauth.yml
   tags: [update_oauth]
+
+- name: Upgrade plugins with dynamic integrity and helm chart update
+  import_tasks: upgrade_plugins.yml
+  tags: [upgrade_plugins]
