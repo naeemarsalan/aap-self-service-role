@@ -3,13 +3,15 @@
 
 This document provides step-by-step instructions to install and configure the Red Hat AAP Self Service Portal using an Ansible role and a Helm chart on OpenShift.
 
+Tested with Ansible Automation Platform 2.6 and Self-Service automation Portal (GA with AAP 2.6)
+
 ---
 
 ## 📁 Repository Structure
 
 ```
 aap-ss/
-├── test-role.yml
+├── deploy-aap-selfservice.yml
 ├── requirements.yml
 ├── secrets.yml               # <== You create this file manually
 ├── role/
@@ -17,7 +19,7 @@ aap-ss/
 │       ├── defaults/
 │       ├── files/
 │       │   └── plugins/
-│       │       ├── ansible-plugin-backstage-*.tgz # <== You need to add these manually
+│       │       ├── self-service-automation-portal-plugins-x.x.x.tar.gz # <== You need to add these manually
 
 │       │       └── ...
 │       ├── tasks/
@@ -48,7 +50,7 @@ gitlab_token: gitlab-scm
 # AAP OAuth/user token will be created automatically
 
 # defaults/main.yml
-namespace: self-service #change if you want a different ns/project
+openshift_namespace: self-service #change if you want a different ns/project
 controller_host: "" # AAP Route Endpoint
 ```
 
@@ -56,7 +58,7 @@ controller_host: "" # AAP Route Endpoint
 
 ## 📦 Step 2: Add Dynamic Plugins
 
-Place your `.tgz` plugin packages in:
+Place your `.tar.gz` plugin packages in:
 
 ```
 role/self-service/files/plugins/
@@ -66,8 +68,8 @@ Example:
 
 ```
 role/self-service/files/plugins/
-├── ansible-plugin-backstage-self-service-dynamic-1.5.0.tgz
-├── ansible-plugin-backstage-rhaap-dynamic-1.5.0.tgz
+├── self-service-automation-portal-plugins-x.x.x.tar.gz
+├── ansible-rhdh-plugins-x.x.x.tar.gz
 └── ...
 ```
 
@@ -80,9 +82,9 @@ These will be used as the source for the plugin registry build.
 You can run all steps using:
 
 ```bash
-ansible-playbook test-role.yml
+ansible-playbook deploy-aap-selfservice.yml
 
-MAC venv: ansible-playbook test-role.yml -e "ansible_python_interpreter=$(which python)"
+MAC venv: ansible-playbook deploy-aap-selfservice.yml -e "ansible_python_interpreter=$(which python)"
 
 ```
 
@@ -167,7 +169,7 @@ The Helm chart deployed is:
 
 ```yaml
 chart: https://charts.openshift.io
-name: redhat-rhaap-self-service-preview
+name: redhat-rhaap-portal
 ```
 
 ---
@@ -180,6 +182,8 @@ name: redhat-rhaap-self-service-preview
 
   * `ansible`
   * `redhat.openshift` and `ansible.platform` collections installed
+  * `oc` OpenShift CLI
+  * `helm` HELM CLI
 
 ```bash
 ansible-galaxy collection install redhat.openshift
